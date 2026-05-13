@@ -798,6 +798,20 @@ class FileHelper(WithLogger):
 
         return None
 
+    def _resolve_schema_by_type(
+        self, schema: t.Dict, type_name: str
+    ) -> t.Optional[t.Dict]:
+        """Resolve a schema (or combiner variant) matching the given type."""
+        if schema.get("type") == type_name:
+            return schema
+
+        for key in ("anyOf", "oneOf", "allOf"):
+            for variant in schema.get(key, []):
+                if isinstance(variant, dict) and variant.get("type") == type_name:
+                    return variant
+
+        return None
+
     def _substitute_file_uploads_recursively(
         self,
         tool: Tool,
@@ -869,13 +883,11 @@ class FileHelper(WithLogger):
                     )
                     continue
 
-            # Handle nested objects
-            if (
-                isinstance(request[_param], dict)
-                and param_schema.get("type") == "object"
-            ):
+            # Handle nested objects (including anyOf/oneOf/allOf with object variants)
+            resolved_schema = self._resolve_schema_by_type(param_schema, "object")
+            if isinstance(request[_param], dict) and resolved_schema is not None:
                 request[_param] = self._substitute_file_uploads_recursively(
-                    schema=param_schema,
+                    schema=resolved_schema,
                     request=request[_param],
                     tool=tool,
                     before_file_upload=before_file_upload,
@@ -883,12 +895,13 @@ class FileHelper(WithLogger):
                 continue
 
             # Handle arrays with file_uploadable items
+            resolved_array_schema = self._resolve_schema_by_type(param_schema, "array")
             if (
                 isinstance(request[_param], list)
-                and param_schema.get("type") == "array"
-                and "items" in param_schema
+                and resolved_array_schema is not None
+                and "items" in resolved_array_schema
             ):
-                items_schema = param_schema["items"]
+                items_schema = resolved_array_schema["items"]
                 if isinstance(items_schema, dict):
                     processed_items: t.List[t.Any] = []
                     for item in request[_param]:
@@ -1020,22 +1033,24 @@ class FileHelper(WithLogger):
                     )
                     continue
 
-            # Handle nested objects
-            if isinstance(param_value, dict) and param_schema.get("type") == "object":
+            # Handle nested objects (including anyOf/oneOf/allOf with object variants)
+            resolved_schema = self._resolve_schema_by_type(param_schema, "object")
+            if isinstance(param_value, dict) and resolved_schema is not None:
                 request[_param] = self._substitute_file_downloads_recursively(
-                    schema=param_schema,
+                    schema=resolved_schema,
                     request=param_value,
                     tool=tool,
                 )
                 continue
 
             # Handle arrays with file_downloadable items
+            resolved_array_schema = self._resolve_schema_by_type(param_schema, "array")
             if (
                 isinstance(param_value, list)
-                and param_schema.get("type") == "array"
-                and "items" in param_schema
+                and resolved_array_schema is not None
+                and "items" in resolved_array_schema
             ):
-                items_schema = param_schema["items"]
+                items_schema = resolved_array_schema["items"]
                 if isinstance(items_schema, dict):
                     processed_items: t.List[t.Any] = []
                     for item in param_value:
