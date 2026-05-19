@@ -17,6 +17,10 @@ When events occur in apps — a new Slack message, a GitHub commit, an incoming 
 
 Composio handles ingress setup on most webhook triggers. For some webhook triggers — typically when you bring your own OAuth app — providers only deliver webhooks to URLs you've registered on the OAuth app, so you'll need to register the Composio-issued ingress URL there once for events to start flowing into Composio. See [Configuring the webhook endpoint](/docs/setting-up-triggers/creating-triggers#configuring-the-webhook-endpoint).
 
+<Callout>
+Some webhook-based trigger types need a provider-facing webhook endpoint before they can be created. For example, Slack V2 triggers use a dedicated Slack request URL per OAuth app, with signature verification handled by Composio at ingress. See [Provider webhook endpoints](/docs/setting-up-triggers/creating-triggers#provider-webhook-endpoints).
+</Callout>
+
 ## Working with triggers
 
 1. **Subscribe** to events so Composio knows which URL to deliver to. One-time per project.
