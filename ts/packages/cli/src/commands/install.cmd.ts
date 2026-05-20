@@ -201,6 +201,7 @@ export const installShellIntegration = (params: {
 
     // Build blocks to append (idempotently)
     const blocks: string[] = [];
+    let fishCompletionsInstalled = false;
 
     if (!fileContains(existing, MARKER)) {
       blocks.push(config.pathBlock);
@@ -213,6 +214,21 @@ export const installShellIntegration = (params: {
       yield* ui.log.step('Completions: skipped for zsh');
     } else if (!params.completions) {
       yield* ui.log.step('Completions: skipped by default (pass --completions to enable)');
+    } else if (shell === 'fish' && config.completionBlock) {
+      // Fish completions must be written to a dedicated file in the completions
+      // directory, NOT appended to config.fish. Fish sources all files in
+      // ~/.config/fish/completions/ automatically on first use of the command.
+      // See https://github.com/ComposioHQ/composio/issues/3147
+      const fishCompletionsDir = path.join(os.homedir, '.config', 'fish', 'completions');
+      const fishCompletionsFile = path.join(fishCompletionsDir, 'composio.fish');
+      yield* fs
+        .makeDirectory(fishCompletionsDir, { recursive: true })
+        .pipe(Effect.catchAll(e => Effect.logDebug('Fish completions dir may already exist:', e)));
+      const fishTmpPath = `${fishCompletionsFile}.composio-tmp`;
+      yield* fs.writeFileString(fishTmpPath, config.completionBlock + '\n');
+      yield* fs.rename(fishTmpPath, fishCompletionsFile);
+      yield* ui.log.success(`Completions: installed to ${tildify(fishCompletionsFile, os.homedir)}`);
+      fishCompletionsInstalled = true;
     } else if (config.completionBlock && !fileContains(existing, COMPLETIONS_MARKER)) {
       blocks.push(config.completionBlock);
       yield* ui.log.step('Completions: will install shell completions');
@@ -247,7 +263,7 @@ export const installShellIntegration = (params: {
           : 'exec $SHELL',
         'Restart your shell to apply changes'
       );
-    } else {
+    } else if (!fishCompletionsInstalled) {
       yield* ui.log.success('Shell integration already configured — nothing to do.');
     }
 
