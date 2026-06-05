@@ -33,6 +33,9 @@ import { ValidationError } from '../errors';
 import { transformConnectedAccountResponse } from '../utils/transformers/connectedAccounts';
 import { ConnectionData } from '../types/connectedAccountAuthStates.types';
 import { AuthSchemeTypes } from '../types/authConfigs.types';
+import { ComposioRequestOptions } from '../types/requestOptions.types';
+import { withCancellation } from '../utils/cancellation';
+import { ComposioRequestCancelledError, isRequestAbortError } from '../errors/SDKErrors';
 
 export class CustomTools {
   private readonly client: ComposioClient;
@@ -185,12 +188,14 @@ export class CustomTools {
   private async getConnectedAccountForToolkit(
     toolkitSlug: string,
     userId: string,
-    connectedAccountId?: string
+    connectedAccountId?: string,
+    requestOptions?: ComposioRequestOptions
   ): Promise<ConnectedAccountRetrieveResponse | null> {
     try {
-      await this.client.toolkits.retrieve(toolkitSlug);
-      // check if the toolkit is a no auth toolkit
-      const toolkit = await this.client.toolkits.retrieve(toolkitSlug);
+      const toolkit = await withCancellation(
+        () => this.client.toolkits.retrieve(toolkitSlug, undefined, requestOptions),
+        requestOptions?.signal
+      );
       const isNoAuthToolkit = toolkit.auth_config_details?.some(
         details => details.mode === AuthSchemeTypes.NO_AUTH
       );
@@ -198,14 +203,21 @@ export class CustomTools {
         return null;
       }
     } catch (error) {
+      if (error instanceof ComposioRequestCancelledError) {
+        throw error;
+      }
       throw new ComposioToolNotFoundError(`Toolkit with slug ${toolkitSlug} not found`, {
         cause: error,
       });
     }
-    const connectedAccounts = await this.client.connectedAccounts.list({
+    const connectedAccountsListParams = {
       toolkit_slugs: [toolkitSlug],
       user_ids: [userId],
-    });
+    };
+    const connectedAccounts = await withCancellation(
+      () => this.client.connectedAccounts.list(connectedAccountsListParams, requestOptions),
+      requestOptions?.signal
+    );
 
     if (!connectedAccounts.items.length) {
       throw new ComposioConnectedAccountNotFoundError(
@@ -238,7 +250,11 @@ export class CustomTools {
    * @param {ExecuteMetadata} metadata The metadata of the execution
    * @returns {Promise<ToolExecuteResponse>} The response from the tool
    */
-  async executeCustomTool(slug: string, body: ToolExecuteParams): Promise<ToolExecuteResponse> {
+  async executeCustomTool(
+    slug: string,
+    body: ToolExecuteParams,
+    requestOptions?: ComposioRequestOptions
+  ): Promise<ToolExecuteResponse> {
     const tool = this.customToolsRegistry.get(slug.toLowerCase());
     if (!tool) {
       throw new ComposioToolNotFoundError(`Tool with slug ${slug} not found`);
@@ -253,7 +269,8 @@ export class CustomTools {
       const connectedAccount = await this.getConnectedAccountForToolkit(
         toolkitSlug,
         body.userId,
-        body.connectedAccountId
+        body.connectedAccountId,
+        requestOptions
       );
       logger.debug(
         `[CustomTool] Connected account for ${toolkitSlug} found for user ${body.userId}`,
@@ -303,22 +320,25 @@ export class CustomTools {
       }));
 
       // execute the tool
-      const response = await this.client.tools.proxy({
+      type ProxyParams = Parameters<ComposioClient['tools']['proxy']>[0];
+      const proxyBody: ProxyParams = {
         endpoint: data.endpoint,
         method: data.method,
         parameters: parameters,
         body: data.body,
         connected_account_id: connectedAccountId,
         /**
-         * @deprecated
-         * @description
-         * This parameter is deprecated and will be removed in the future.
-         * Please use custom_auth_params instead.
-         *
+         * `custom_connection_data` — kept for back-compat; upstream client
+         * typing has narrowed but the wire shape still accepts our older
+         * union, so we widen only this field (every other field stays
+         * structurally checked).
          */
-        // @ts-ignore
-        custom_connection_data: data.customConnectionData,
-      });
+        custom_connection_data: data.customConnectionData as ProxyParams['custom_connection_data'],
+      };
+      const response = await withCancellation(
+        () => this.client.tools.proxy(proxyBody, requestOptions),
+        requestOptions?.signal
+      );
 
       return {
         data: response.data as Record<string, unknown>,
@@ -337,6 +357,36 @@ export class CustomTools {
       });
     }
 
-    return execute(parsedInput.data, connectionConfig, executeToolRequest);
+    // Check signal before invoking user code
+    if (requestOptions?.signal?.aborted) {
+      throw new ComposioRequestCancelledError();
+    }
+
+    try {
+      // Every custom tool is invoked with the toolkit-based 4-arg form so the
+      // cooperative-cancellation ctx reaches standalone tools too. The union's
+      // standalone member only declares `(input)`, so we widen `execute` to the
+      // toolkit-based member's signature — derived from the source union via
+      // Extract, not hand-written, so it can't silently drift.
+      type ToolkitExecute = Extract<
+        CustomToolOptions<CustomToolInputParameter>,
+        { toolkitSlug: string }
+      >['execute'];
+      const exec = execute as ToolkitExecute;
+      return await exec(parsedInput.data, connectionConfig, executeToolRequest, {
+        signal: requestOptions?.signal,
+      });
+    } catch (err) {
+      // Only reclassify AbortError as cancellation when the caller's signal actually fired
+      if (err instanceof ComposioRequestCancelledError) {
+        throw err;
+      }
+      if (requestOptions?.signal?.aborted && isRequestAbortError(err)) {
+        throw new ComposioRequestCancelledError(undefined, {
+          cause: err instanceof Error ? err : undefined,
+        });
+      }
+      throw err;
+    }
   }
 }
