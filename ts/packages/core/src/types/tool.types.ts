@@ -185,7 +185,19 @@ export const ToolListParamsSchema = z.object({
   limit: z.number().optional(),
   search: z.string().optional(),
   authConfigIds: z.array(z.string()).optional(),
+  /**
+   * Server-side filter for "important" (curated) tools only.
+   * When omitted, `tools.get` (provider-bound path) defaults this to `true`
+   * for toolkits-only queries to keep LLM context windows reasonable.
+   * `getRawComposioTools` never auto-applies this — set `true` explicitly to opt in.
+   */
   important: z.boolean().optional(),
+  /**
+   * Per-call override for toolkit versions.
+   * Either the literal `'latest'` or a `Record<toolkitSlug, version>`.
+   * Falls back to the SDK-init `toolkitVersions` when omitted.
+   */
+  toolkitVersions: z.union([ToolkitVersionsSchema, ToolkitLatestVersionSchema]).optional(),
 });
 
 type BaseParams = {
@@ -193,6 +205,12 @@ type BaseParams = {
   search?: string;
   scopes?: string[];
   tags?: string[];
+  /**
+   * Per-call override for toolkit versions, taking precedence over the value
+   * passed to `new Composio({ toolkitVersions })`. Set to `'latest'` for the
+   * newest toolkit revision, or `{ slug: version }` to pin specific toolkits.
+   */
+  toolkitVersions?: ToolkitVersionParam;
 };
 
 // tools only
@@ -202,14 +220,14 @@ type ToolsOnlyParams = {
   scopes?: never;
   search?: never;
   tags?: never;
-};
+} & Pick<BaseParams, 'toolkitVersions'>;
 // toolkits only
 type ToolkitsOnlyParams = {
   toolkits: string[];
   tools?: never;
   scopes?: never;
   important?: boolean;
-} & Pick<BaseParams, 'limit' | 'search' | 'tags'>;
+} & Pick<BaseParams, 'limit' | 'search' | 'tags' | 'toolkitVersions'>;
 
 // toolkit + scopes (single toolkit only)
 type ToolkitScopeOnlyParams = {
@@ -217,7 +235,7 @@ type ToolkitScopeOnlyParams = {
   tools?: never;
   scopes: string[];
   important?: boolean;
-} & Pick<BaseParams, 'limit' | 'search' | 'tags'>;
+} & Pick<BaseParams, 'limit' | 'search' | 'tags' | 'toolkitVersions'>;
 
 // tags only
 type TagsOnlyParams = {
@@ -225,7 +243,7 @@ type TagsOnlyParams = {
   tags: string[];
   tools?: never;
   search?: never;
-} & Pick<BaseParams, 'limit'>;
+} & Pick<BaseParams, 'limit' | 'toolkitVersions'>;
 
 // search only
 type SearchOnlyParams = {
@@ -235,14 +253,14 @@ type SearchOnlyParams = {
   scopes?: never;
   limit?: never;
   tags?: never;
-};
+} & Pick<BaseParams, 'toolkitVersions'>;
 
 // tools by auth config ids only
 type AuthConfigIdsOnlyParams = {
   authConfigIds: string[];
   tools?: never;
   toolkits?: never;
-} & Pick<BaseParams, 'limit' | 'search' | 'tags'>;
+} & Pick<BaseParams, 'limit' | 'search' | 'tags' | 'toolkitVersions'>;
 /**
  * ToolListParams is the parameters for the list of tools.
  * You must provide either tools or toolkits, but not both.
