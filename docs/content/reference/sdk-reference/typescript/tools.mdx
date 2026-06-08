@@ -9,7 +9,7 @@ Access this class through the `composio.tools` property:
 
 ```typescript
 const composio = new Composio({ apiKey: 'your-api-key' });
-const result = await composio.tools.list();
+const tools = await composio.tools.get('user_123', { toolkits: ['github'] });
 ```
 
 ## Methods
@@ -26,7 +26,7 @@ the execution will throw a `ComposioToolVersionRequiredError` unless `dangerousl
 This helps prevent unexpected behavior when new toolkit versions are released.
 
 ```typescript
-async execute(slug: string, body: object, modifiers?: ExecuteToolModifiers): Promise<...>
+async execute(slug: string, body: ToolExecuteParams, modifiers?: ExecuteToolModifiers): Promise<ToolExecuteResponse>
 ```
 
 **Parameters**
@@ -34,12 +34,12 @@ async execute(slug: string, body: object, modifiers?: ExecuteToolModifiers): Pro
 | Name | Type | Description |
 |------|------|-------------|
 | `slug` | `string` | The slug/ID of the tool to be executed |
-| `body` | `object` | The parameters to be passed to the tool |
+| `body` | `ToolExecuteParams` | The parameters to be passed to the tool |
 | `modifiers?` | `ExecuteToolModifiers` | Optional modifiers to transform the request or response |
 
 **Returns**
 
-`Promise<...>` — - The response from the tool execution
+`Promise<ToolExecuteResponse>` — - The response from the tool execution
 
 **Example**
 
@@ -92,7 +92,7 @@ const result = await composio.tools.execute('GITHUB_GET_ISSUES', {
 Executes a tool based on a tool router session.
 
 ```typescript
-async executeSessionTool(toolSlug: string, body: { arguments?: Record<string, unknown>; sessionId: string }, modifiers?: SessionExecuteMetaModifiers, tool?: object, options?: ToolRouterSessionExecuteOptions): Promise<...>
+async executeSessionTool(toolSlug: string, body: ToolExecuteMetaParams, modifiers?: SessionExecuteMetaModifiers, tool?: Tool, options?: ToolRouterSessionExecuteOptions): Promise<ToolExecuteResponse>
 ```
 
 **Parameters**
@@ -100,14 +100,14 @@ async executeSessionTool(toolSlug: string, body: { arguments?: Record<string, un
 | Name | Type | Description |
 |------|------|-------------|
 | `toolSlug` | `string` | The slug of the tool to execute |
-| `body` | `object` | The execution parameters |
+| `body` | `ToolExecuteMetaParams` | The execution parameters |
 | `modifiers?` | `SessionExecuteMetaModifiers` | The modifiers to apply to the tool |
-| `tool?` | `object` | Optional tool schema used to resolve toolkit metadata for modifiers |
+| `tool?` | `Tool` | Optional tool schema used to resolve toolkit metadata for modifiers |
 | `options?` | `ToolRouterSessionExecuteOptions` |  |
 
 **Returns**
 
-`Promise<...>` — The response from the tool execution
+`Promise<ToolExecuteResponse>` — The response from the tool execution
 
 ---
 
@@ -119,7 +119,7 @@ This method fetches the tools from the Composio API and wraps them using the pro
 **Overload 1**
 
 ```typescript
-async get(userId: string, filters: ToolListParams, options?: ProviderOptions): Promise<ReturnType>
+async get<T extends TProvider>(userId: string, filters: ToolListParams, options?: ProviderOptions): Promise<ReturnType<T['wrapTools']>>
 ```
 
 **Parameters**
@@ -132,12 +132,12 @@ async get(userId: string, filters: ToolListParams, options?: ProviderOptions): P
 
 **Returns**
 
-`Promise<ReturnType>` — The wrapped tools collection
+`Promise<ReturnType<T['wrapTools']>>` — The wrapped tools collection
 
 **Overload 2**
 
 ```typescript
-async get(userId: string, slug: string, options?: ProviderOptions): Promise<ReturnType>
+async get<T extends TProvider>(userId: string, slug: string, options?: ProviderOptions): Promise<ReturnType<T['wrapTools']>>
 ```
 
 **Parameters**
@@ -150,7 +150,7 @@ async get(userId: string, slug: string, options?: ProviderOptions): Promise<Retu
 
 **Returns**
 
-`Promise<ReturnType>` — The wrapped tool
+`Promise<ReturnType<T['wrapTools']>>` — The wrapped tool
 
 **Example**
 
@@ -226,7 +226,7 @@ Tool Router session, then use `session.tools()`, `session.customTools()`, or
 `session.execute()`.
 
 ```typescript
-async getRawComposioToolBySlug(slug: string, options?: ToolRetrievalOptions): Promise<...>
+async getRawComposioToolBySlug(slug: string, options?: ToolRetrievalOptions): Promise<Tool>
 ```
 
 **Parameters**
@@ -238,7 +238,7 @@ async getRawComposioToolBySlug(slug: string, options?: ToolRetrievalOptions): Pr
 
 **Returns**
 
-`Promise<...>` — The requested tool with its complete schema and metadata
+`Promise<Tool>` — The requested tool with its complete schema and metadata
 
 **Example**
 
@@ -365,8 +365,8 @@ async getRawToolRouterSessionTools(sessionId: string, options?: SchemaModifierOp
 
 | Name | Type | Description |
 |------|------|-------------|
-| `sessionId` | `string` | \{string\} The session id to get tools for |
-| `options?` | `SchemaModifierOptions` | \{SchemaModifierOptions\} Optional configuration for tool retrieval |
+| `sessionId` | `string` | The session id to get tools for |
+| `options?` | `SchemaModifierOptions` | Optional configuration for tool retrieval |
 
 **Returns**
 
@@ -414,14 +414,14 @@ This method allows sending custom requests to a specific toolkit or integration
 when you need more flexibility than the standard tool execution methods provide.
 
 ```typescript
-async proxyExecute(body: object): Promise<ToolProxyResponse>
+async proxyExecute(body: ToolProxyParams): Promise<ToolProxyResponse>
 ```
 
 **Parameters**
 
 | Name | Type | Description |
 |------|------|-------------|
-| `body` | `object` | The parameters for the proxy request including toolkit slug and custom data |
+| `body` | `ToolProxyParams` | The parameters for the proxy request including toolkit slug and custom data |
 
 **Returns**
 
